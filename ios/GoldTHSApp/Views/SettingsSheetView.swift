@@ -5,7 +5,7 @@ struct SettingsSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
-    @AppStorage("remoteRepoRawURL") private var remoteRepoRawURL: String = ""
+    @AppStorage("remoteRepoRawURL") private var remoteRepoRawURL: String = "https://raw.githubusercontent.com/1009292633/TradingXAUUSD/main"
     @State private var updateStatus: String?
     @State private var isCheckingUpdate: Bool = false
     @State private var availableUpdate: RemoteVersionInfo?
