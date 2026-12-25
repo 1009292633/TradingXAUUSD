@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-26",
+  "ai": {
+    "criBearThreshold": 55.0,
+    "strBullThreshold": 60.0,
+    "strMaxCriThreshold": 42.0
+  },
+  "dxy": {
+    "bearishPercent": -0.15,
+    "bullishPercent": 0.08
+  }
+}

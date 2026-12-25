@@ -1,0 +1,8 @@
+{
+  "version": "1.0.1",
+  "build": 1,
+  "date": "2026-12-26",
+  "notes": "初始版本：极速实时行情、分时/K线多周期结构分析、AI风险雷达与灵动岛。",
+  "downloadURL": "https://github.com/YOUR_USERNAME/TradingXAUUSD/releases/download/latest/TradingXAUUSD.ipa",
+  "sideStoreSourceURL": "https://raw.githubusercontent.com/YOUR_USERNAME/TradingXAUUSD/main/docs/source.json"
+}

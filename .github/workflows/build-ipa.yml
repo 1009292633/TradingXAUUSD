@@ -1,0 +1,115 @@
+name: Build & Publish TradingXAUUSD IPA
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/build-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Build unsigned Release IPA (app + Dynamic Island widget)
+        run: |
+          mkdir -p build_ci ipa_stage/Payload
+          xcodebuild \
+            -project ios/GoldTHSApp.xcodeproj \
+            -scheme GoldTHSApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build_ci \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+          cp -R build_ci/Build/Products/Release-iphoneos/GoldTHSApp.app ipa_stage/Payload/
+          cd ipa_stage && zip -r -y ../TradingXAUUSD.ipa Payload >/dev/null
+          ls -lh ../TradingXAUUSD.ipa
+
+      - name: Generate version.json and SideStore source.json
+        env:
+          REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - << 'PY'
+          import datetime, json, os
+          repo = os.environ["REPO"]
+          build_num = int(os.environ["RUN_NUMBER"])
+          version = f"1.0.{build_num}"
+          today = datetime.date.today().isoformat()
+          size_bytes = os.path.getsize("TradingXAUUSD.ipa")
+          ipa_url = f"https://github.com/{repo}/releases/download/latest/TradingXAUUSD.ipa"
+          owner = repo.split("/")[0]
+          icon_url = f"https://raw.githubusercontent.com/{repo}/main/ios/GoldTHSApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+
+          ver = {
+              "version": version,
+              "build": build_num,
+              "date": today,
+              "notes": "云端自动构建版本，支持在 SideStore 中远程一键更新。",
+              "downloadURL": ipa_url,
+              "sideStoreSourceURL": f"https://raw.githubusercontent.com/{repo}/main/docs/source.json"
+          }
+          os.makedirs("docs", exist_ok=True)
+          with open("docs/version.json", "w", encoding="utf-8") as f:
+              json.dump(ver, f, ensure_ascii=False, indent=2)
+
+          source = {
+              "name": "TradingXAUUSD",
+              "identifier": f"com.{owner.lower()}.tradingxauusd",
+              "sourceURL": f"https://raw.githubusercontent.com/{repo}/main/docs/source.json",
+              "apps": [
+                  {
+                      "name": "TradingXAUUSD",
+                      "bundleIdentifier": "com.goldths.app",
+                      "developerName": owner,
+                      "localizedDescription": "黄金实时盯盘（浙商积存金 / 伦敦金 / 美元指数）与 K 线结构预测",
+                      "iconURL": icon_url,
+                      "tintColor": "F2C752",
+                      "versions": [
+                          {
+                              "version": version,
+                              "buildVersion": str(build_num),
+                              "date": today,
+                              "size": size_bytes,
+                              "downloadURL": ipa_url,
+                              "localizedDescription": ver["notes"]
+                          }
+                      ]
+                  }
+              ]
+          }
+          with open("docs/source.json", "w", encoding="utf-8") as f:
+              json.dump(source, f, ensure_ascii=False, indent=2)
+          PY
+
+      - name: Publish GitHub Release (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: TradingXAUUSD Build ${{ github.run_number }}
+          body: "自动构建于 macOS runner，配合 SideStore 订阅源可直接在 iPhone 端更新。"
+          files: TradingXAUUSD.ipa
+          make_latest: true
+
+      - name: Commit updated version.json and source.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/version.json docs/source.json
+          git diff --cached --quiet || git commit -m "chore: update remote manifests for build #${{ github.run_number }}"
+          git push

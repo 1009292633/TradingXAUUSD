@@ -1,0 +1,15 @@
+# Xcode / Build outputs
+build/
+build_signed/
+ipa_stage/
+ipa_signed_stage/
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.xcuserstate
+xcuserdata/
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
