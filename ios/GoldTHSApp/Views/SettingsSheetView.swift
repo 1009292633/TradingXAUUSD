@@ -48,20 +48,6 @@ struct SettingsSheetView: View {
                         .foregroundColor(.secondary)
                 }
 
-                Section("行情刷新") {
-                    Toggle("极速实时刷新（约 1.5 秒）", isOn: $viewModel.autoRefreshEnabled)
-                        .onChange(of: viewModel.autoRefreshEnabled) { enabled in
-                            if enabled {
-                                viewModel.startAutoRefresh()
-                            } else {
-                                viewModel.stopAutoRefresh()
-                            }
-                        }
-                    Text("前台每 1.5 秒拉取最新实时报价并驱动 K 线末根跳动，每 15 秒同步完整 K 线结构。")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
-
                 Section("远程更新") {
                     HStack {
                         Text("当前版本")
