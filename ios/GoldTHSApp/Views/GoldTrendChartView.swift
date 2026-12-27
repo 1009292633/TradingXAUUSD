@@ -80,7 +80,7 @@ struct GoldTrendChartView: View {
                         Text(structure.patternName)
                             .font(.caption.weight(.semibold))
                             .foregroundColor(.white)
-                        Text(structure.detail)
+                        Text("\(structure.basisLabel) · \(structure.detail)")
                             .font(.caption2)
                             .foregroundColor(.secondary)
                             .lineLimit(1)

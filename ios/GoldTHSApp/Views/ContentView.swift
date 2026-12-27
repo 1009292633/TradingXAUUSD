@@ -28,16 +28,16 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, minHeight: 220)
                     }
 
-                    if viewModel.showShortTermForecast, let shortF = viewModel.shortTermForecast {
-                        shortForecastCard(shortF)
-                    }
-
                     if viewModel.showLongTermForecast, let longF = viewModel.longTermForecast {
                         longForecastCard(longF)
                     }
 
                     if viewModel.showAIForecast, let ai = viewModel.aiRadar {
                         aiForecastCard(ai)
+                    }
+
+                    if viewModel.showShortTermForecast, let shortF = viewModel.shortTermForecast {
+                        shortForecastCard(shortF)
                     }
 
                     if let error = viewModel.errorMessage {
@@ -195,8 +195,9 @@ struct ContentView: View {
         let col: Color = f.bias == .bullish ? upColor : (f.bias == .bearish ? downColor : goldAccent)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("短线预测")
-                    .font(.subheadline.weight(.bold))
+                Text("短线参考（30分/4H 收线）")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.secondary)
                 Spacer()
                 Text(f.bias.rawValue)
                     .font(.caption.weight(.bold))
@@ -212,6 +213,9 @@ struct ContentView: View {
             Text(f.summary)
                 .font(.caption)
                 .foregroundColor(.secondary)
+            Text("\(f.basisTime) · \(f.filterNote)")
+                .font(.caption2)
+                .foregroundColor(f.isAlignedWith4H ? goldAccent : .secondary)
             HStack {
                 Text(String(format: "支撑 %.2f", f.support))
                     .foregroundColor(downColor)

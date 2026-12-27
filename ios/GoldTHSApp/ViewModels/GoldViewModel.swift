@@ -19,8 +19,11 @@ final class GoldViewModel: ObservableObject {
     @Published var marketList: [GoldQuote] = []
     @Published var candles: [CandleBar] = []
     @Published var dailyBars: [CandleBar] = []
+    @Published var bars4h: [CandleBar] = []
+    @Published var bars30m: [CandleBar] = []
     @Published var dxyQuote: GoldQuote?
     @Published var structure: StructureAnalysis?
+    @Published var structure4h: StructureAnalysis?
     @Published var shortTermForecast: ShortTermForecast?
     @Published var longTermForecast: LongTermForecast?
     @Published var aiRadar: AIRiskRadarResult?
@@ -39,11 +42,10 @@ final class GoldViewModel: ObservableObject {
         guard autoRefreshEnabled else { return }
         refreshTask = Task { [weak self] in
             while !Task.isCancelled {
-                // Fast foreground quote polling: 1.5s interval
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 if Task.isCancelled { break }
                 guard let self, self.autoRefreshEnabled else { continue }
-                if Date().timeIntervalSince(self.lastKlineRefresh) >= 15 {
+                if Date().timeIntervalSince(self.lastKlineRefresh) >= 20 {
                     await self.refreshAll(silent: true)
                 } else {
                     await self.refreshQuotesFast()
@@ -73,7 +75,7 @@ final class GoldViewModel: ObservableObject {
         if let quote = activeQuote {
             GoldLiveActivityManager.shared.startOrUpdate(
                 quote: quote,
-                bias: structure?.bias.rawValue ?? "震荡",
+                bias: structure4h?.bias.rawValue ?? "震荡",
                 enabled: enabled
             )
         } else if !enabled {
@@ -88,7 +90,8 @@ final class GoldViewModel: ObservableObject {
         }
     }
 
-    /// Ultra-fast quote tick (~1.5s): updates price, latest candle close/high/low, forecasts, and Dynamic Island
+    /// Ultra-fast quote tick (~1.5s): updates live price, visual last candle, and Dynamic Island ONLY.
+    /// Does NOT recalculate closed-bar signals or fire whipsaw alerts!
     private func refreshQuotesFast() async {
         guard !isTickInFlight else { return }
         isTickInFlight = true
@@ -101,7 +104,7 @@ final class GoldViewModel: ObservableObject {
             self.activeQuote = active
             self.dxyQuote = dxyOpt
 
-            // Patch latest candle in-place so chart moves live on every tick
+            // Patch visual last bar (still marked isClosed: false so closed-bar logic ignores it)
             if !self.candles.isEmpty {
                 var updated = self.candles
                 let last = updated[updated.count - 1]
@@ -111,25 +114,21 @@ final class GoldViewModel: ObservableObject {
                     high: max(last.high, active.price),
                     low: min(last.low, active.price),
                     close: active.price,
-                    volume: last.volume
+                    volume: last.volume,
+                    isClosed: last.isClosed
                 )
                 self.candles = updated
             }
-            if !self.dailyBars.isEmpty {
-                var updatedD = self.dailyBars
-                let last = updatedD[updatedD.count - 1]
-                updatedD[updatedD.count - 1] = CandleBar(
-                    date: last.date,
-                    open: last.open,
-                    high: max(last.high, active.price),
-                    low: min(last.low, active.price),
-                    close: active.price,
-                    volume: last.volume
+
+            if liveActivityEnabled {
+                let targetQuote = list.first { $0.symbolKey == selectedSymbol } ?? active
+                GoldLiveActivityManager.shared.startOrUpdate(
+                    quote: targetQuote,
+                    bias: structure4h?.bias.rawValue ?? "震荡",
+                    enabled: true
                 )
-                self.dailyBars = updatedD
             }
 
-            recomputeSignals(active: active, dxyOpt: dxyOpt)
             self.isConnected = true
             self.errorMessage = nil
             self.lastRefreshText = Self.formatTime(Date())
@@ -155,10 +154,12 @@ final class GoldViewModel: ObservableObject {
             self.marketList = result.list
             self.candles = result.candles
             self.dailyBars = result.dailyBars
+            self.bars4h = result.bars4h
+            self.bars30m = result.bars30m
             self.dxyQuote = result.dxyQuote
             self.lastKlineRefresh = Date()
 
-            recomputeSignals(active: result.active, dxyOpt: result.dxyQuote)
+            recomputeClosedBarSignals(active: result.active, dxyOpt: result.dxyQuote)
             self.isConnected = true
             self.errorMessage = nil
             self.lastRefreshText = Self.formatTime(Date())
@@ -168,9 +169,22 @@ final class GoldViewModel: ObservableObject {
         }
     }
 
-    private func recomputeSignals(active: GoldQuote, dxyOpt: GoldQuote?) {
-        let structRes = ForecastEngine.analyzeStructure(bars: self.candles, currentPrice: active.price)
-        let shortRes = ForecastEngine.computeShortTerm(bars: self.candles, currentPrice: active.price)
+    /// Recomputes structure, short-term, long-term, and AI signals strictly from CLOSED bars.
+    private func recomputeClosedBarSignals(active: GoldQuote, dxyOpt: GoldQuote?) {
+        // On 分时 (1m) or 5分 view, show 4H closed-bar structure instead of noisy 1m/5m structure
+        let chartStructBars: [CandleBar]
+        let chartStructLabel: String
+        if selectedPeriod == .realtime || selectedPeriod == .m5 {
+            chartStructBars = self.bars4h
+            chartStructLabel = "4H"
+        } else {
+            chartStructBars = self.candles
+            chartStructLabel = selectedPeriod.rawValue
+        }
+
+        let chartStruct = ForecastEngine.analyzeStructure(bars: chartStructBars, timeframeLabel: chartStructLabel)
+        let s4h = ForecastEngine.analyzeStructure(bars: self.bars4h, timeframeLabel: "4H")
+        let shortRes = ForecastEngine.computeShortTerm(bars30m: self.bars30m, bars4h: self.bars4h)
         let longRes = ForecastEngine.computeLongTerm(
             dailyBars: self.dailyBars,
             currentPrice: active.price,
@@ -183,7 +197,8 @@ final class GoldViewModel: ObservableObject {
             atr: longRes?.atr ?? 8.0
         )
 
-        self.structure = structRes
+        self.structure = chartStruct
+        self.structure4h = s4h
         self.shortTermForecast = shortRes
         self.longTermForecast = longRes
         self.aiRadar = aiRes
@@ -192,14 +207,14 @@ final class GoldViewModel: ObservableObject {
             let targetQuote = self.marketList.first { $0.symbolKey == selectedSymbol } ?? active
             GoldLiveActivityManager.shared.startOrUpdate(
                 quote: targetQuote,
-                bias: structRes?.bias.rawValue ?? "震荡",
+                bias: s4h?.bias.rawValue ?? "震荡",
                 enabled: true
             )
         }
 
         AlertManager.shared.evaluateAlerts(
             quote: active,
-            structure: structRes,
+            structure4h: s4h,
             shortTerm: shortRes,
             longTerm: longRes,
             alertsEnabled: alertsEnabled,

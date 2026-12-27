@@ -4,10 +4,17 @@ import UserNotifications
 final class AlertManager {
     static let shared = AlertManager()
 
-    private var lastStructureBias: String?
-    private var lastShortBias: String?
+    // Independent state & cooldowns so short-term never swallows long-term
     private var lastLongEntryKey: String?
-    private var lastAlertTime: Date = .distantPast
+    private var lastLongAlertTime: Date = .distantPast
+
+    private var lastStructureKey: String?
+    private var lastStructureBasis: String?
+    private var lastStructureAlertTime: Date = .distantPast
+
+    private var lastShortBiasKey: String?
+    private var lastShortBasis: String?
+    private var lastShortAlertTime: Date = .distantPast
 
     func requestPermission() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
@@ -15,7 +22,7 @@ final class AlertManager {
 
     func evaluateAlerts(
         quote: GoldQuote,
-        structure: StructureAnalysis?,
+        structure4h: StructureAnalysis?,
         shortTerm: ShortTermForecast?,
         longTerm: LongTermForecast?,
         alertsEnabled: Bool,
@@ -27,57 +34,63 @@ final class AlertManager {
         guard quote.symbolKey == "CZB-JCJ" || quote.symbolKey == "XAUUSD" else { return }
 
         let now = Date()
-        guard now.timeIntervalSince(lastAlertTime) > 120 else { return }
+        var triggeredLongThisRound = false
 
-        // 1. 短线看多提醒
-        if shortBullAlertEnabled, let shortTerm {
-            let key = "\(quote.symbolKey)-\(shortTerm.bias.rawValue)"
-            if shortTerm.bias == .bullish, let prev = lastShortBias, prev != key {
-                lastShortBias = key
-                lastAlertTime = now
-                sendNotification(
-                    title: "\(quote.name) 短线看多信号",
-                    body: "\(shortTerm.title) · \(shortTerm.summary)"
-                )
-                return
-            }
-            lastShortBias = key
-        }
-
-        // 2. 长线跟进提醒（严格符合入场时机：左侧企稳可跟进 / 右侧有效突破且无强美元压制）
+        // 1. 最高优先级：长线跟进提醒（符合入场时机，独立冷却期）
         if longEntryAlertEnabled, let longTerm {
             if longTerm.leftEntryReady || longTerm.rightEntryReady {
+                triggeredLongThisRound = true
                 let entryType = longTerm.leftEntryReady ? "LEFT_ACTIONABLE" : "RIGHT_BREAKOUT"
                 let key = "\(quote.symbolKey)-\(entryType)"
-                if lastLongEntryKey != key {
+                if lastLongEntryKey != key && now.timeIntervalSince(lastLongAlertTime) > 180 {
                     lastLongEntryKey = key
-                    lastAlertTime = now
+                    lastLongAlertTime = now
                     let desc = longTerm.leftEntryReady
                         ? String(format: "左侧企稳确认，突破确认线 %.2f，止损 %.2f", longTerm.leftConfirmTrigger, longTerm.leftStop)
-                        : String(format: "右侧放量突破 %@，目标 %.2f", longTerm.rightRange, longTerm.rightTarget)
+                        : String(format: "右侧突破 %@，目标 %.2f", longTerm.rightRange, longTerm.rightTarget)
                     sendNotification(
-                        title: "\(quote.name) 符合长线入场时机",
+                        title: "【长线优先】\(quote.name) 符合入场时机",
                         body: desc
                     )
-                    return
                 }
             } else {
                 lastLongEntryKey = nil
             }
         }
 
-        // 3. 多空结构切换提醒
-        if signalAlertEnabled, let structure {
-            let biasStr = "\(quote.symbolKey)-\(structure.bias.rawValue)"
-            if let prev = lastStructureBias, prev != biasStr {
-                lastStructureBias = biasStr
-                lastAlertTime = now
-                sendNotification(
-                    title: "\(quote.name) 结构切换为：\(structure.bias.rawValue)",
-                    body: "\(structure.patternName) · \(structure.detail)"
-                )
-            } else {
-                lastStructureBias = biasStr
+        // 2. 次优先级：4H 收线结构切换提醒（仅新收线确认时触发）
+        if signalAlertEnabled, let structure4h, !triggeredLongThisRound {
+            let biasKey = "\(quote.symbolKey)-\(structure4h.bias.rawValue)"
+            if lastStructureBasis != structure4h.basisLabel {
+                lastStructureBasis = structure4h.basisLabel
+                if let prev = lastStructureKey, prev != biasKey, now.timeIntervalSince(lastStructureAlertTime) > 180 {
+                    lastStructureAlertTime = now
+                    sendNotification(
+                        title: "\(quote.name) 4H收线结构切换：\(structure4h.bias.rawValue)",
+                        body: "\(structure4h.patternName) · \(structure4h.basisLabel)"
+                    )
+                }
+                lastStructureKey = biasKey
+            }
+        }
+
+        // 3. 最低优先级：短线看多提醒（仅 30m 收线确认且顺 4H 方向；同轮有长线跟进时跳过）
+        if shortBullAlertEnabled, let shortTerm, !triggeredLongThisRound {
+            if lastShortBasis != shortTerm.basisTime {
+                lastShortBasis = shortTerm.basisTime
+                let key = "\(quote.symbolKey)-\(shortTerm.bias.rawValue)"
+                if shortTerm.bias == .bullish,
+                   shortTerm.isAlignedWith4H,
+                   let prev = lastShortBiasKey,
+                   prev != key,
+                   now.timeIntervalSince(lastShortAlertTime) > 300 {
+                    lastShortAlertTime = now
+                    sendNotification(
+                        title: "\(quote.name) 短线参考看多（已收线）",
+                        body: "\(shortTerm.basisTime) · \(shortTerm.filterNote)"
+                    )
+                }
+                lastShortBiasKey = key
             }
         }
     }

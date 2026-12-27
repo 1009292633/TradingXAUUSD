@@ -77,6 +77,8 @@ final class GoldBridgeService {
         list: [GoldQuote],
         candles: [CandleBar],
         dailyBars: [CandleBar],
+        bars4h: [CandleBar],
+        bars30m: [CandleBar],
         dxyQuote: GoldQuote?
     ) {
         let meta = GoldContractMeta.find(selectedSymbol)
@@ -110,9 +112,21 @@ final class GoldBridgeService {
             anchorPrice: active.price,
             yesterdayClose: active.prevClose
         )
+        async let bars4hTask = fetchKlines(
+            period: .h4,
+            symbolKey: active.symbolKey,
+            anchorPrice: active.price,
+            yesterdayClose: active.prevClose
+        )
+        async let bars30mTask = fetchKlines(
+            period: .m30,
+            symbolKey: active.symbolKey,
+            anchorPrice: active.price,
+            yesterdayClose: active.prevClose
+        )
 
-        let (candles, dailyBars) = await (selectedCandlesTask, dailyBarsTask)
-        return (active, list, candles, dailyBars, dxyOpt)
+        let (candles, dailyBars, bars4h, bars30m) = await (selectedCandlesTask, dailyBarsTask, bars4hTask, bars30mTask)
+        return (active, list, candles, dailyBars, bars4h, bars30m, dxyOpt)
     }
 
     // MARK: - Realtime Quotes
@@ -388,10 +402,12 @@ final class GoldBridgeService {
         let urlStr = String(format: Self.binancePAXGTemplate, interval, min(limit, 1000))
         let data = try await getData(urlString: urlStr, timeout: 4.5)
         guard let raw = try JSONSerialization.jsonObject(with: data) as? [[Any]] else { return [] }
+        let nowMs = Date().timeIntervalSince1970 * 1000.0
 
         return raw.compactMap { k in
-            guard k.count >= 6 else { return nil }
+            guard k.count >= 7 else { return nil }
             let tsMs = Self.toDouble(k[0])
+            let closeMs = Self.toDouble(k[6])
             let dt = Self.formatBJTime(ms: tsMs, includeDate: interval == "1d" || interval == "4h")
             let o = Self.toDouble(k[1])
             let h = Self.toDouble(k[2])
@@ -399,7 +415,7 @@ final class GoldBridgeService {
             let c = Self.toDouble(k[4])
             let v = Self.toDouble(k[5])
             guard c > 0 else { return nil }
-            return CandleBar(date: dt, open: o, high: h, low: l, close: c, volume: v)
+            return CandleBar(date: dt, open: o, high: h, low: l, close: c, volume: v, isClosed: closeMs <= nowMs)
         }
     }
 
@@ -409,6 +425,18 @@ final class GoldBridgeService {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let raw = json["data"] as? [[Any]]
         else { return [] }
+        let nowMs = Date().timeIntervalSince1970 * 1000.0
+        let barMs: Double = {
+            switch bar {
+            case "1m": return 60_000
+            case "5m": return 5 * 60_000
+            case "15m": return 15 * 60_000
+            case "30m": return 30 * 60_000
+            case "1H": return 60 * 60_000
+            case "4H": return 4 * 60 * 60_000
+            default: return 24 * 60 * 60_000
+            }
+        }()
 
         return raw.reversed().compactMap { k in
             guard k.count >= 6 else { return nil }
@@ -420,7 +448,7 @@ final class GoldBridgeService {
             let c = Self.toDouble(k[4])
             let v = Self.toDouble(k[5])
             guard c > 0 else { return nil }
-            return CandleBar(date: dt, open: o, high: h, low: l, close: c, volume: v)
+            return CandleBar(date: dt, open: o, high: h, low: l, close: c, volume: v, isClosed: (tsMs + barMs) <= nowMs)
         }
     }
 
@@ -436,7 +464,8 @@ final class GoldBridgeService {
                 high: round(b.high * ratio * 100) / 100,
                 low: round(b.low * ratio * 100) / 100,
                 close: round(b.close * ratio * 100) / 100,
-                volume: b.volume
+                volume: b.volume,
+                isClosed: b.isClosed
             )
         }
     }
@@ -453,7 +482,8 @@ final class GoldBridgeService {
                 high: max(last.high, rtPrice),
                 low: min(last.low, rtPrice),
                 close: rtPrice,
-                volume: last.volume
+                volume: last.volume,
+                isClosed: false
             )
         } else {
             let openP = yesterdayClose > 0 ? yesterdayClose : last.close
@@ -463,7 +493,8 @@ final class GoldBridgeService {
                 high: max(openP, rtPrice),
                 low: min(openP, rtPrice),
                 close: rtPrice,
-                volume: 1
+                volume: 1,
+                isClosed: false
             ))
         }
         return fused
