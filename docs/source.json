@@ -6,18 +6,18 @@
     {
       "name": "TradingXAUUSD",
       "bundleIdentifier": "com.goldths.app",
-      "developerName": "TradingXAUUSD",
+      "developerName": "1009292633",
       "localizedDescription": "黄金实时盯盘（浙商积存金 / 伦敦金 / 美元指数）与 K 线结构预测",
       "iconURL": "https://raw.githubusercontent.com/1009292633/TradingXAUUSD/main/ios/GoldTHSApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
       "tintColor": "F2C752",
       "versions": [
         {
-          "version": "1.0.1",
-          "buildVersion": "1",
-          "date": "2026-12-26",
-          "size": 0,
+          "version": "1.0.4",
+          "buildVersion": "4",
+          "date": "2026-12-27",
+          "size": 1509718,
           "downloadURL": "https://github.com/1009292633/TradingXAUUSD/releases/download/latest/TradingXAUUSD.ipa",
-          "localizedDescription": "初始版本"
+          "localizedDescription": "云端自动构建版本，支持在 SideStore 中远程一键更新。"
         }
       ]
     }
