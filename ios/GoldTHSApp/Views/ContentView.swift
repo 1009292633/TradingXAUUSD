@@ -3,19 +3,19 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var viewModel = GoldViewModel()
     @State private var showSettings = false
-
-    private let goldAccent = Color(red: 0.95, green: 0.78, blue: 0.32)
-    private let upColor = Color(red: 0.94, green: 0.30, blue: 0.28)
-    private let downColor = Color(red: 0.16, green: 0.74, blue: 0.45)
+    @ScaledMetric(relativeTo: .largeTitle) private var heroPriceSize: CGFloat = 40
 
     var body: some View {
         NavigationView {
             ScrollView {
-                VStack(spacing: 16) {
-                    statusHeader
+                LazyVStack(spacing: AppTheme.sectionSpacing) {
+                    StatusHeaderView(
+                        isConnected: viewModel.isConnected && viewModel.errorMessage == nil,
+                        lastRefreshText: viewModel.lastRefreshText
+                    )
 
                     if let quote = viewModel.activeQuote {
-                        heroCard(quote)
+                        HeroQuoteCard(quote: quote, heroPriceSize: heroPriceSize)
                         GoldTrendChartView(
                             bars: viewModel.candles,
                             prevClose: quote.prevClose,
@@ -29,29 +29,33 @@ struct ContentView: View {
                     }
 
                     if viewModel.showLongTermForecast, let longF = viewModel.longTermForecast {
-                        longForecastCard(longF)
+                        LongForecastCard(forecast: longF)
                     }
 
                     if viewModel.showAIForecast, let ai = viewModel.aiRadar {
-                        aiForecastCard(ai)
+                        AIForecastCard(result: ai)
                     }
 
                     if viewModel.showShortTermForecast, let shortF = viewModel.shortTermForecast {
-                        shortForecastCard(shortF)
+                        ShortForecastCard(forecast: shortF)
                     }
 
                     if let error = viewModel.errorMessage {
-                        errorBanner(error)
+                        ErrorBannerView(message: error)
                     }
 
                     if !viewModel.marketList.isEmpty {
-                        marketListSection
+                        MarketListSection(
+                            items: viewModel.marketList,
+                            selectedSymbol: viewModel.selectedSymbol,
+                            onSelect: { viewModel.selectSymbol($0) }
+                        )
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal)
                 .padding(.vertical, 12)
             }
-            .background(Color(white: 0.06).ignoresSafeArea())
+            .background(AppTheme.canvasBackground.ignoresSafeArea())
             .navigationTitle("TradingXAUUSD")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -59,8 +63,10 @@ struct ContentView: View {
                     Button {
                         showSettings = true
                     } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .foregroundColor(goldAccent)
+                        Label("设置", systemImage: "slider.horizontal.3")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .foregroundStyle(AppTheme.goldAccent)
                     }
                 }
             }
@@ -81,91 +87,104 @@ struct ContentView: View {
         .navigationViewStyle(.stack)
         .preferredColorScheme(.dark)
     }
+}
 
-    private var statusHeader: some View {
+private struct StatusHeaderView: View {
+    let isConnected: Bool
+    let lastRefreshText: String
+
+    var body: some View {
         HStack(spacing: 8) {
             Circle()
-                .fill(viewModel.isConnected && viewModel.errorMessage == nil ? Color.green : Color.orange)
+                .fill(isConnected ? AppTheme.downColor : Color.orange)
                 .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
 
-            Text(viewModel.isConnected ? "实时" : "连接中")
-                .font(.caption.weight(.medium))
-                .foregroundColor(.secondary)
+            Text(isConnected ? "实时" : "连接中")
+                .font(.caption.bold())
+                .foregroundStyle(.secondary)
 
             Spacer()
 
-            Text(viewModel.lastRefreshText)
+            Text(lastRefreshText)
                 .font(.caption.monospacedDigit())
-                .foregroundColor(.secondary)
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(
-            Capsule().fill(Color(white: 0.12))
-        )
+        .background(Capsule().fill(AppTheme.capsuleBackground))
+        .accessibilityElement(children: .combine)
     }
+}
 
-    private func heroCard(_ quote: GoldQuote) -> some View {
-        let trendColor: Color = quote.isUp ? upColor : downColor
+private struct HeroQuoteCard: View {
+    let quote: GoldQuote
+    let heroPriceSize: CGFloat
+
+    var body: some View {
+        let trendColor = quote.isUp ? AppTheme.upColor : AppTheme.downColor
         let sign = quote.change >= 0 ? "+" : ""
+        let arrow = quote.isUp ? "▲" : "▼"
 
-        return VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(quote.name)
-                            .font(.title3.weight(.bold))
+                            .font(.title3.bold())
                         Text(quote.symbol)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 7)
+                            .font(.caption.bold())
+                            .padding(.horizontal, 8)
                             .padding(.vertical, 2)
-                            .background(goldAccent.opacity(0.18))
-                            .foregroundColor(goldAccent)
+                            .background(AppTheme.goldAccent.opacity(0.18))
+                            .foregroundStyle(AppTheme.goldAccent)
                             .clipShape(Capsule())
                     }
                     Text(quote.exchange)
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Text(quote.unit)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
             }
 
             HStack(alignment: .lastTextBaseline, spacing: 12) {
                 Text(String(format: "%.2f", quote.price))
-                    .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundColor(.white)
+                    .font(.system(size: heroPriceSize, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .minimumScaleFactor(0.75)
+                    .lineLimit(1)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(sign)\(String(format: "%.2f", quote.change))")
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                    Text("\(arrow) \(sign)\(String(format: "%.2f", quote.change))")
+                        .font(.subheadline.bold().monospacedDigit())
                     Text("\(sign)\(String(format: "%.2f", quote.changePercent))%")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .font(.caption.bold().monospacedDigit())
                 }
-                .foregroundColor(trendColor)
+                .foregroundStyle(trendColor)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(trendColor.opacity(0.14))
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
             Divider().overlay(Color.white.opacity(0.08))
 
             HStack {
-                metricItem(title: "今开", value: String(format: "%.2f", quote.open))
+                MetricCell(title: "今开", value: String(format: "%.2f", quote.open))
                 Spacer()
-                metricItem(title: "昨收", value: String(format: "%.2f", quote.prevClose))
+                MetricCell(title: "昨收", value: String(format: "%.2f", quote.prevClose))
                 Spacer()
-                metricItem(title: "最高", value: String(format: "%.2f", quote.high))
+                MetricCell(title: "最高", value: String(format: "%.2f", quote.high))
                 Spacer()
-                metricItem(title: "最低", value: String(format: "%.2f", quote.low))
+                MetricCell(title: "最低", value: String(format: "%.2f", quote.low))
             }
         }
         .padding(18)
         .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: AppTheme.heroCornerRadius)
                 .fill(
                     LinearGradient(
                         colors: [Color(white: 0.14), Color(white: 0.10)],
@@ -174,222 +193,254 @@ struct ContentView: View {
                     )
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(goldAccent.opacity(0.25), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: AppTheme.heroCornerRadius)
+                        .stroke(AppTheme.goldAccent.opacity(0.24), lineWidth: 1)
                 )
         )
     }
+}
 
-    private func metricItem(title: String, value: String) -> some View {
+private struct MetricCell: View {
+    let title: String
+    let value: String
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.caption2)
-                .foregroundColor(.secondary)
-            Text(value)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundColor(.white)
-        }
-    }
-
-    private func shortForecastCard(_ f: ShortTermForecast) -> some View {
-        let col: Color = f.bias == .bullish ? upColor : (f.bias == .bearish ? downColor : goldAccent)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("短线参考（30分/4H 收线）")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(.secondary)
-                Spacer()
-                Text(f.bias.rawValue)
-                    .font(.caption.weight(.bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(col)
-                    .clipShape(Capsule())
-            }
-            Text(f.title)
-                .font(.caption.weight(.semibold))
-                .foregroundColor(.white)
-            Text(f.summary)
                 .font(.caption)
-                .foregroundColor(.secondary)
-            Text("\(f.basisTime) · \(f.filterNote)")
-                .font(.caption2)
-                .foregroundColor(f.isAlignedWith4H ? goldAccent : .secondary)
-            HStack {
-                Text(String(format: "支撑 %.2f", f.support))
-                    .foregroundColor(downColor)
-                Spacer()
-                Text(String(format: "压力 %.2f", f.resistance))
-                    .foregroundColor(upColor)
-            }
-            .font(.caption.monospacedDigit().weight(.medium))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.subheadline.bold().monospacedDigit())
+                .foregroundStyle(.primary)
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(white: 0.11))
-        )
+        .accessibilityElement(children: .combine)
     }
+}
 
-    private func longForecastCard(_ f: LongTermForecast) -> some View {
+private struct LongForecastCard: View {
+    let forecast: LongTermForecast
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("长线预测")
-                    .font(.subheadline.weight(.bold))
+                Label("长线预测", systemImage: "chart.line.uptrend.xyaxis")
+                    .font(.subheadline.bold())
                 Spacer()
-                Text(f.regime)
-                    .font(.caption.weight(.bold))
-                    .foregroundColor(.black)
+                Text(forecast.regime)
+                    .font(.caption.bold())
+                    .foregroundStyle(.black)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(goldAccent)
+                    .background(AppTheme.goldAccent)
                     .clipShape(Capsule())
             }
-            Text(f.regimeDesc)
-                .font(.caption)
-                .foregroundColor(.secondary)
+            Text(forecast.regimeDesc)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
 
             Divider().overlay(Color.white.opacity(0.08))
 
             VStack(spacing: 6) {
                 HStack {
                     Text("左侧区间")
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(f.leftRange) · \(f.leftStatusText)")
+                    Text("\(forecast.leftRange) · \(forecast.leftStatusText)")
                         .monospacedDigit()
-                        .foregroundColor(f.leftEntryReady ? upColor : .white)
+                        .foregroundStyle(forecast.leftEntryReady ? AppTheme.upColor : .primary)
                 }
                 HStack {
                     Text("右侧突破")
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(f.rightRange)\(f.rightEntryReady ? " · 可跟进" : "") · 目标 \(String(format: "%.2f", f.rightTarget))")
+                    Text("\(forecast.rightRange)\(forecast.rightEntryReady ? " · 可跟进" : "") · 目标 \(String(format: "%.2f", forecast.rightTarget))")
                         .monospacedDigit()
-                        .foregroundColor(f.rightEntryReady ? upColor : .white)
+                        .foregroundStyle(forecast.rightEntryReady ? AppTheme.upColor : .primary)
                 }
             }
             .font(.caption)
 
-            Text(f.dxySummary)
-                .font(.caption2)
-                .foregroundColor(f.dxyIsBullishForGold == true ? upColor : (f.dxyIsBullishForGold == false ? downColor : .secondary))
+            Text(forecast.dxySummary)
+                .font(.footnote)
+                .foregroundStyle(
+                    forecast.dxyIsBullishForGold == true
+                        ? AppTheme.upColor
+                        : (forecast.dxyIsBullishForGold == false ? AppTheme.downColor : .secondary)
+                )
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(white: 0.11))
-        )
+        .padding(AppTheme.cardPadding)
+        .background(RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius).fill(AppTheme.cardBackground))
     }
+}
 
-    private func aiForecastCard(_ ai: AIRiskRadarResult) -> some View {
-        let badgeColor: Color = ai.bias == .bullish ? upColor : (ai.bias == .bearish ? downColor : goldAccent)
-        return VStack(alignment: .leading, spacing: 8) {
+private struct AIForecastCard: View {
+    let result: AIRiskRadarResult
+
+    var body: some View {
+        let badgeColor = AppTheme.biasColor(result.bias)
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("AI预测")
-                    .font(.subheadline.weight(.bold))
+                Label("AI预测", systemImage: "sparkles")
+                    .font(.subheadline.bold())
                 Spacer()
-                Text(ai.bias.rawValue)
-                    .font(.caption.weight(.bold))
-                    .foregroundColor(.white)
+                Text(result.bias.rawValue)
+                    .font(.caption.bold())
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 3)
                     .background(badgeColor)
                     .clipShape(Capsule())
             }
 
-            if ai.bias != .neutral {
+            if result.bias != .neutral {
                 HStack {
-                    Text(ai.metricLabel)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    Text(result.metricLabel)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     Spacer()
-                    Text(ai.metricValueText)
-                        .font(.caption.weight(.bold).monospacedDigit())
-                        .foregroundColor(badgeColor)
+                    Text(result.metricValueText)
+                        .font(.footnote.bold().monospacedDigit())
+                        .foregroundStyle(badgeColor)
                 }
             }
 
-            Text(ai.actionText)
-                .font(.caption)
-                .foregroundColor(.white.opacity(0.9))
+            Text(result.actionText)
+                .font(.footnote)
+                .foregroundStyle(.primary)
 
-            ForEach(ai.reasons, id: \.self) { reason in
+            ForEach(result.reasons, id: \.self) { reason in
                 Text("• \(reason)")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(white: 0.11))
-        )
+        .padding(AppTheme.cardPadding)
+        .background(RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius).fill(AppTheme.cardBackground))
     }
+}
 
-    private var marketListSection: some View {
+private struct ShortForecastCard: View {
+    let forecast: ShortTermForecast
+
+    var body: some View {
+        let col = AppTheme.biasColor(forecast.bias)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("短线参考（30分/4H 收线）")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(forecast.bias.rawValue)
+                    .font(.caption.bold())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(col)
+                    .clipShape(Capsule())
+            }
+            Text(forecast.title)
+                .font(.footnote.bold())
+                .foregroundStyle(.primary)
+            Text(forecast.summary)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Text("\(forecast.basisTime) · \(forecast.filterNote)")
+                .font(.caption)
+                .foregroundStyle(forecast.isAlignedWith4H ? AppTheme.goldAccent : .secondary)
+            HStack {
+                Text(String(format: "支撑 %.2f", forecast.support))
+                    .foregroundStyle(AppTheme.downColor)
+                Spacer()
+                Text(String(format: "压力 %.2f", forecast.resistance))
+                    .foregroundStyle(AppTheme.upColor)
+            }
+            .font(.caption.bold().monospacedDigit())
+        }
+        .padding(AppTheme.cardPadding)
+        .background(RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius).fill(AppTheme.cardBackground))
+    }
+}
+
+private struct MarketListSection: View {
+    let items: [GoldQuote]
+    let selectedSymbol: String
+    let onSelect: (String) -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("全球金市")
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(.secondary)
+                .font(.subheadline.bold())
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
 
-            ForEach(viewModel.marketList) { item in
-                let selected = item.symbolKey == viewModel.selectedSymbol
-                let color: Color = item.isUp ? upColor : downColor
-                let sign = item.change >= 0 ? "+" : ""
-
-                Button {
-                    viewModel.selectSymbol(item.symbolKey)
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.name)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundColor(.white)
-                            Text(item.symbol)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(String(format: "%.2f", item.price))
-                                .font(.subheadline.weight(.bold).monospacedDigit())
-                                .foregroundColor(.white)
-                            Text("\(sign)\(String(format: "%.2f", item.changePercent))%")
-                                .font(.caption.weight(.medium).monospacedDigit())
-                                .foregroundColor(color)
-                        }
-                    }
-                    .padding(14)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Color(white: selected ? 0.16 : 0.11))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(selected ? goldAccent.opacity(0.6) : Color.clear, lineWidth: 1)
-                            )
-                    )
-                }
-                .buttonStyle(.plain)
+            ForEach(items) { item in
+                MarketRowButton(
+                    item: item,
+                    isSelected: item.symbolKey == selectedSymbol,
+                    action: { onSelect(item.symbolKey) }
+                )
             }
         }
     }
+}
 
-    private func errorBanner(_ message: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundColor(.orange)
-            Text(message)
-                .font(.caption)
-                .foregroundColor(.primary)
-            Spacer()
+private struct MarketRowButton: View {
+    let item: GoldQuote
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let color = item.isUp ? AppTheme.upColor : AppTheme.downColor
+        let sign = item.change >= 0 ? "+" : ""
+        let arrow = item.isUp ? "▲" : "▼"
+
+        Button(action: action) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name)
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.primary)
+                    Text(item.symbol)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(String(format: "%.2f", item.price))
+                        .font(.subheadline.bold().monospacedDigit())
+                        .foregroundStyle(.primary)
+                    Text("\(arrow) \(sign)\(String(format: "%.2f", item.changePercent))%")
+                        .font(.caption.bold().monospacedDigit())
+                        .foregroundStyle(color)
+                }
+            }
+            .padding(14)
+            .frame(minHeight: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(isSelected ? AppTheme.cardElevatedBackground : AppTheme.cardBackground)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(isSelected ? AppTheme.goldAccent.opacity(0.6) : .clear, lineWidth: 1)
+                    )
+            )
+            .contentShape(Rectangle())
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.orange.opacity(0.14))
-        )
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+}
+
+private struct ErrorBannerView: View {
+    let message: String
+
+    var body: some View {
+        Label(message, systemImage: "exclamationmark.triangle.fill")
+            .font(.footnote)
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(0.14)))
     }
 }
